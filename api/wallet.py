@@ -124,25 +124,48 @@ def reject_deposit(reference, reason=""):
         return tx
 
 
+def make_receive_address(user) -> str:
+    """Deterministic Freshie CoinTracker internal receive tag for a user."""
+    return f"FCT-{user.pk:05d}-{user.username.upper()}"
+
+
+def resolve_recipient_user(identifier: str):
+    """Find a user by username, email, or Freshie Receive Address (FCT-00001-USERNAME)."""
+    raw = (identifier or "").strip()
+    if not raw:
+        return None
+    if raw.startswith("@"):
+        raw = raw[1:].strip()
+    User = get_user_model()
+    if raw.upper().startswith("FCT-"):
+        parts = raw.split("-", 2)
+        if len(parts) == 3 and parts[1].isdigit():
+            by_id = User.objects.filter(pk=int(parts[1]), username__iexact=parts[2]).first()
+            if by_id:
+                return by_id
+    return User.objects.filter(Q(username__iexact=raw) | Q(email__iexact=raw)).first()
+
+
 def transfer_between_users(sender, recipient_username, currency, amount, reference):
     amount = Decimal(str(amount))
-    if amount <= ZERO:
+    if not amount.is_finite() or amount <= ZERO:
         raise ValueError("Transfer amount must be greater than zero")
-    User = get_user_model()
     with transaction.atomic():
-        recipient = User.objects.select_for_update().filter(
-            Q(username__iexact=recipient_username) | Q(email__iexact=recipient_username)
-        ).first()
-        if not recipient or recipient.pk == sender.pk:
-            raise ValueError("A valid different recipient username or email is required")
+        found = resolve_recipient_user(recipient_username)
+        if not found:
+            raise ValueError("Recipient not found. Check the username, email, or Freshie receive tag.")
+        User = get_user_model()
+        recipient = User.objects.select_for_update().get(pk=found.pk)
+        if recipient.pk == sender.pk:
+            raise ValueError("You cannot transfer funds to yourself.")
         if not recipient.is_active:
-            raise ValueError("Recipient account is disabled")
+            raise ValueError("Recipient account is currently disabled.")
         source = get_wallet(sender, currency)
         destination = get_wallet(recipient, currency)
         source = WalletAccount.objects.select_for_update().get(pk=source.pk)
         destination = WalletAccount.objects.select_for_update().get(pk=destination.pk)
         if balance(source) < amount:
-            raise ValueError("Insufficient wallet balance")
+            raise ValueError(f"Insufficient {currency} wallet balance. Available: {balance(source):,.2f} {currency}.")
         tx = WalletTransaction.objects.create(
             user=sender,
             transaction_type="transfer",
@@ -150,7 +173,7 @@ def transfer_between_users(sender, recipient_username, currency, amount, referen
             amount=amount,
             reference=reference,
             status="success",
-            description=f"Transfer to {recipient.username}",
+            description=f"Transfer to @{recipient.username}",
             metadata={"recipient_username": recipient.username},
         )
         WalletLedgerEntry.objects.create(transaction=tx, account=source, user=sender, currency=currency, amount=-amount)
@@ -280,19 +303,22 @@ def sell_coin(user, coin_id, coin_amount, unit_price, quote_currency, reference)
 
 def transfer_coin_between_users(sender, recipient_identifier, coin_id, amount, reference, usd_price=None, note=""):
     coin_id = coin_id.strip().lower()
+    if not coin_id:
+        raise ValueError("Please select a valid cryptocurrency to transfer.")
     amount = Decimal(str(amount))
-    if amount <= ZERO:
-        raise ValueError("Transfer amount must be greater than zero")
+    if not amount.is_finite() or amount <= ZERO:
+        raise ValueError("Transfer amount must be greater than zero.")
 
     User = get_user_model()
     with transaction.atomic():
-        recipient = User.objects.select_for_update().filter(
-            Q(username__iexact=recipient_identifier.strip()) | Q(email__iexact=recipient_identifier.strip())
-        ).first()
-        if not recipient or recipient.pk == sender.pk:
-            raise ValueError("Recipient not found. Enter a valid username or email of another user.")
+        found = resolve_recipient_user(recipient_identifier)
+        if not found:
+            raise ValueError("Recipient not found. Enter a valid username, email, or Freshie receive address (FCT-...).")
+        recipient = User.objects.select_for_update().get(pk=found.pk)
+        if recipient.pk == sender.pk:
+            raise ValueError("You cannot transfer coins to your own account.")
         if not recipient.is_active:
-            raise ValueError("Recipient account is disabled.")
+            raise ValueError("Recipient account is currently disabled.")
 
         sender_holding = Holding.objects.select_for_update().filter(user=sender, coin_id=coin_id).first()
         if not sender_holding or sender_holding.amount < amount:

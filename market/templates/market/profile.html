@@ -1,16 +1,97 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Profile · Freshie CoinTracker</title>
-<style>body{margin:0;background:#0a0a0a;color:#f0f0f0;font:15px Inter,Arial,sans-serif;min-height:100vh;display:grid;place-items:center}.card{width:min(520px,calc(100% - 36px));background:#181818;border:1px solid #393326;border-radius:16px;padding:28px;box-sizing:border-box}h1{margin:0 0 8px;color:#f5c518}p{color:#aaa;margin:0 0 22px}.field{display:block;margin:16px 0 6px;color:#ddd}input,select{width:100%;padding:12px;border-radius:8px;border:1px solid #444;background:#101010;color:#fff;box-sizing:border-box}button,a{display:inline-block;margin-top:20px;padding:11px 16px;border:0;border-radius:8px;background:#f5c518;color:#111;font-weight:700;text-decoration:none;cursor:pointer}.secondary{background:#292929;color:#fff;margin-left:8px}#status{margin-top:16px;color:#f5c518;min-height:22px}</style></head>
-<body><main class="card"><h1>My Profile</h1><p>Manage the personal details associated with your Freshie CoinTracker account.</p>
-<form id="profileForm"><label class="field" for="first_name">First name</label><input id="first_name" maxlength="150" autocomplete="given-name" required>
-<label class="field" for="surname">Surname</label><input id="surname" maxlength="150" autocomplete="family-name" required>
-<label class="field" for="phone_number">Phone number</label><input id="phone_number" maxlength="30" type="tel" autocomplete="tel" placeholder="e.g. +234...">
-<label class="field" for="gender">Gender</label><select id="gender"><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option><option value="prefer_not_to_say">Prefer not to say</option></select>
-<button type="submit">Save profile</button><a class="secondary" href="/">Back to dashboard</a></form><div id="status" role="status"></div></main>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Profile · Freshie CoinTracker</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f5c518'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38' font-weight='900' fill='%230a0a0a'%3E%E2%82%BF%3C/text%3E%3C/svg%3E">
+<script>document.documentElement.setAttribute("data-theme", localStorage.getItem("freshie_theme") || "dark");</script>
+<style>
+  :root, [data-theme="dark"] { --bg:#0a0a0a; --card:#181818; --input:#101010; --border:#393326; --text:#f0f0f0; --muted:#aaa; --yellow:#f5c518; --sec:#292929; }
+  [data-theme="light"] { --bg:#f4f5f7; --card:#ffffff; --input:#f8f9fb; --border:#d9dde5; --text:#111827; --muted:#5b6472; --yellow:#eab308; --sec:#e5e7eb; }
+  body{margin:0;background:var(--bg);color:var(--text);font:15px Inter,system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;transition:background .2s,color .2s}
+  .card{width:min(520px,calc(100% - 36px));background:var(--card);border:1px solid var(--border);border-radius:16px;padding:28px;box-sizing:border-box}
+  .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  h1{margin:0;color:var(--yellow);font-size:1.45rem}
+  p{color:var(--muted);margin:0 0 20px;font-size:.9rem}
+  .field{display:block;margin:14px 0 6px;font-size:.82rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  input,select{width:100%;padding:11px 12px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--text);box-sizing:border-box;font-family:inherit}
+  .btn,a.btn{display:inline-block;margin-top:20px;padding:10px 16px;border:0;border-radius:8px;background:var(--yellow);color:#0a0a0a;font-weight:700;text-decoration:none;cursor:pointer;font-family:inherit;font-size:.86rem}
+  .secondary{background:var(--sec)!important;color:var(--text)!important;margin-left:8px}
+  .theme-btn{margin-top:0;padding:6px 12px;font-size:.78rem}
+  #status{margin-top:14px;color:var(--yellow);min-height:22px;font-size:.86rem}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="head">
+    <h1>My Profile</h1>
+    <button type="button" class="btn secondary theme-btn" id="themeBtn" onclick="toggleTheme()">☀️ Light</button>
+  </div>
+  <p>Manage the personal details associated with your Freshie CoinTracker account.</p>
+  <form id="profileForm">
+    <label class="field" for="first_name">First name</label>
+    <input id="first_name" maxlength="150" autocomplete="given-name" required>
+    <label class="field" for="surname">Surname</label>
+    <input id="surname" maxlength="150" autocomplete="family-name" required>
+    <label class="field" for="phone_number">Phone number</label>
+    <input id="phone_number" maxlength="30" type="tel" autocomplete="tel" placeholder="e.g. +234...">
+    <label class="field" for="gender">Gender</label>
+    <select id="gender">
+      <option value="">Select gender</option>
+      <option value="male">Male</option>
+      <option value="female">Female</option>
+      <option value="other">Other</option>
+      <option value="prefer_not_to_say">Prefer not to say</option>
+    </select>
+    <button class="btn" type="submit">Save profile</button>
+    <a class="btn secondary" href="/">← Back to dashboard</a>
+  </form>
+  <div id="status" role="status"></div>
+</main>
 <script>
-const token=localStorage.getItem('crypto_token');const statusEl=document.getElementById('status');
-if(!token){statusEl.textContent='Please sign in from the dashboard first.';document.getElementById('profileForm').querySelector('button').disabled=true;}
-async function api(path,options={}){const response=await fetch(path,{...options,headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json',...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||'Request failed');return data;}
-(async()=>{if(!token)return;try{const data=await api('/api/profile');for(const key of ['first_name','surname','phone_number','gender'])document.getElementById(key).value=data[key]||'';}catch(error){statusEl.textContent=error.message;}})();
-document.getElementById('profileForm').addEventListener('submit',async event=>{event.preventDefault();statusEl.textContent='Saving...';const payload={first_name:document.getElementById('first_name').value.trim(),surname:document.getElementById('surname').value.trim(),phone_number:document.getElementById('phone_number').value.trim(),gender:document.getElementById('gender').value};try{const data=await api('/api/profile',{method:'PUT',body:JSON.stringify(payload)});statusEl.textContent=data.message||'Profile saved.';}catch(error){statusEl.textContent=error.message;}});
-</script></body></html>
+function applyTheme(t){
+  const mode = t === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", mode);
+  localStorage.setItem("freshie_theme", mode);
+  document.getElementById("themeBtn").textContent = mode === "light" ? "🌙 Dark" : "☀️ Light";
+}
+function toggleTheme(){ applyTheme((document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark"); }
+applyTheme(localStorage.getItem("freshie_theme") || "dark");
+
+const token = localStorage.getItem('crypto_token');
+const statusEl = document.getElementById('status');
+if(!token){
+  statusEl.textContent = 'Please sign in from the dashboard first.';
+  document.getElementById('profileForm').querySelector('button[type=submit]').disabled = true;
+}
+async function api(path, options={}){
+  const response = await fetch(path, {...options, headers:{'Authorization':`Bearer ${token}`, 'Content-Type':'application/json', ...(options.headers||{})}});
+  const data = await response.json().catch(() => ({}));
+  if(!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Request failed');
+  return data;
+}
+(async () => {
+  if(!token) return;
+  try {
+    const data = await api('/api/profile');
+    for(const key of ['first_name','surname','phone_number','gender']) document.getElementById(key).value = data[key] || '';
+  } catch(error) { statusEl.textContent = error.message; }
+})();
+document.getElementById('profileForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  statusEl.textContent = 'Saving...';
+  const payload = {
+    first_name: document.getElementById('first_name').value.trim(),
+    surname: document.getElementById('surname').value.trim(),
+    phone_number: document.getElementById('phone_number').value.trim(),
+    gender: document.getElementById('gender').value
+  };
+  try {
+    const data = await api('/api/profile', {method:'PUT', body:JSON.stringify(payload)});
+    statusEl.textContent = data.message || 'Profile saved.';
+  } catch(error) { statusEl.textContent = error.message; }
+});
+</script>
+</body>
+</html>

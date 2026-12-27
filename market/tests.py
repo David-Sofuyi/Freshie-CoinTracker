@@ -285,3 +285,74 @@ class AuthApiTests(TransactionTestCase):
         res_adm_page = self.client.get("/admin-monitor/")
         self.assertEqual(res_adm_page.status_code, 200)
         self.assertIn("Admin Account Monitor", res_adm_page.text)
+
+    def test_receive_coin_address_edge_cases_and_clean_dashboard(self):
+        from django.test import override_settings
+        from api.price_client import price_client
+
+        # Verify main app HTML has NO admin or API docs links and HAS theme toggle
+        dash = self.client.get("/")
+        self.assertEqual(dash.status_code, 200)
+        self.assertNotIn("/api/docs", dash.text)
+        self.assertNotIn("/admin/", dash.text)
+        self.assertNotIn("/admin-monitor/", dash.text)
+        self.assertIn("toggleTheme()", dash.text)
+        self.assertIn("openReceiveModal()", dash.text)
+
+        # Register two users
+        r1 = self.client.post("/api/auth/register", json={
+            "username": "sender_one", "password": "StrongPassword123!", "email": "sender1@example.com"
+        })
+        r2 = self.client.post("/api/auth/register", json={
+            "username": "receiver_two", "password": "StrongPassword123!", "email": "receiver2@example.com"
+        })
+        h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
+        h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
+
+        # Check receive address & lookup
+        rec_info = self.client.get("/api/crypto/receive-info", headers=h2).json()
+        rec_addr = rec_info["receive_address"]
+        self.assertTrue(rec_addr.startswith("FCT-"))
+
+        lookup = self.client.get(f"/api/users/lookup?q={rec_addr}", headers=h1)
+        self.assertEqual(lookup.status_code, 200)
+        self.assertEqual(lookup.json()["username"], "receiver_two")
+
+        # Edge case: self lookup rejected
+        self_lookup = self.client.get("/api/users/lookup?q=sender_one", headers=h1)
+        self.assertEqual(self_lookup.status_code, 400)
+
+        # Edge case: invalid/negative deposit returns clean string detail (not raw Pydantic object array)
+        bad_dep = self.client.post("/api/wallets/deposit", json={"amount": "-50", "currency": "USD"}, headers=h1)
+        self.assertEqual(bad_dep.status_code, 422)
+        self.assertIsInstance(bad_dep.json()["detail"], str)
+
+        # Fund sender via Paystack sandbox, buy BTC, transfer via FCT receive address
+        with override_settings(PAYSTACK_DEMO_MODE=True):
+            dep = self.client.post("/api/wallets/deposit", json={"amount": "500.00", "currency": "USD"}, headers=h1)
+            self.client.post(f"/api/wallets/deposit/verify/{dep.json()['reference']}", headers=h1)
+
+        async def fake_prices(ids, vs=None):
+            return {"bitcoin": {"coin_id": "bitcoin", "vs_currency": (vs or "usd"), "price": 50000.0, "change_24h": 1.0, "market_cap": 1e12, "last_updated_at": 1700000000}}
+
+        with patch.object(price_client, "get_prices", side_effect=fake_prices):
+            buy = self.client.post("/api/trades", json={"side": "buy", "coin_id": "bitcoin", "fiat_amount": "500.00", "quote_currency": "USD"}, headers=h1)
+            self.assertEqual(buy.status_code, 201)
+
+            # Edge case: self-transfer rejected
+            bad_self = self.client.post("/api/crypto/transfer", json={"recipient": "sender_one", "coin_id": "bitcoin", "amount": "0.001"}, headers=h1)
+            self.assertEqual(bad_self.status_code, 400)
+
+            # Edge case: over-balance transfer rejected
+            bad_over = self.client.post("/api/crypto/transfer", json={"recipient": rec_addr, "coin_id": "bitcoin", "amount": "99"}, headers=h1)
+            self.assertEqual(bad_over.status_code, 400)
+
+            # Valid transfer using FCT receive address
+            ok_tx = self.client.post("/api/crypto/transfer", json={"recipient": rec_addr, "coin_id": "bitcoin", "amount": "0.004", "note": "Gift"}, headers=h1)
+            self.assertEqual(ok_tx.status_code, 201)
+
+        # Receiver sees incoming coin in /api/crypto/receive-info
+        rec_after = self.client.get("/api/crypto/receive-info", headers=h2).json()
+        self.assertEqual(len(rec_after["received_transactions"]), 1)
+        self.assertEqual(rec_after["received_transactions"][0]["sender"], "sender_one")
+        self.assertEqual(Decimal(rec_after["received_transactions"][0]["amount"]), Decimal("0.004"))

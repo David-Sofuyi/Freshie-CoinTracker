@@ -2,8 +2,9 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import json
+import logging
 import os
 import secrets
 import uuid
@@ -15,9 +16,14 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
+from django.db import IntegrityError, OperationalError
 from django.db.models import Q, Sum
 from django.utils import timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+log = logging.getLogger("api")
 
 from market.models import (
     ApiToken,
@@ -46,9 +52,11 @@ from .wallet import (
     fail_deposit,
     finalize_withdrawal,
     get_wallet,
+    make_receive_address,
     post_deposit,
     reject_deposit,
     reserve_withdrawal,
+    resolve_recipient_user,
     reverse_withdrawal,
     sell_coin,
     submit_bank_transfer_deposit,
@@ -130,15 +138,21 @@ async def ws_prices(ws: WebSocket):
 @router.post("/auth/register", response_model=schemas.TokenOut, status_code=201, tags=["auth"])
 async def register(body: schemas.RegisterIn):
     User = get_user_model()
-    if await User.objects.filter(username__iexact=body.username).aexists():
-        raise HTTPException(status.HTTP_409_CONFLICT, "Username already taken")
-    if not body.email or "@" not in body.email:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A valid email address is required")
-    if await User.objects.filter(email__iexact=body.email).aexists():
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email address already registered")
+    username = body.username.strip()
+    email = (body.email or "").strip()
+    if len(username) < 3:
+        raise HTTPException(422, "Username must be at least 3 characters.")
+    if " " in username:
+        raise HTTPException(422, "Username cannot contain spaces.")
+    if await User.objects.filter(username__iexact=username).aexists():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Username already taken.")
+    if not email or "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(422, "A valid email address is required.")
+    if await User.objects.filter(email__iexact=email).aexists():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email address already registered.")
 
     def _create():
-        user = User(username=body.username, email=body.email.strip())
+        user = User(username=username, email=email)
         validate_password(body.password, user)  # Django's configured password rules
         user.set_password(body.password)
         user.save()
@@ -150,7 +164,9 @@ async def register(body: schemas.RegisterIn):
     try:
         user = await sync_to_async(_create, thread_sensitive=True)()
     except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, list(exc.messages))
+        raise HTTPException(422, " ".join(exc.messages))
+    except IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Username or email is already registered.")
     token, _ = await ApiToken.objects.aget_or_create(user=user)
     email_sent = False
     try:
@@ -236,7 +252,7 @@ async def reset_password(body: schemas.PasswordResetConfirmIn):
     try:
         await sync_to_async(validate_password)(body.new_password, user)
     except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, list(exc.messages))
+        raise HTTPException(422, " ".join(exc.messages))
 
     def _finish_reset():
         user.set_password(body.new_password)
@@ -269,8 +285,26 @@ async def me(user=Depends(current_user)):
         "id": user.id,
         "username": user.username,
         "email": user.email,
+        "receive_address": make_receive_address(user),
         "is_staff": user.is_staff,
         "is_superuser": user.is_superuser,
+    }
+
+
+@router.get("/users/lookup", tags=["auth"])
+async def lookup_recipient(q: str = Query(min_length=2, max_length=254), user=Depends(current_user)):
+    """Verify a recipient username, email, or Freshie receive address before sending coin or fiat."""
+    found = await sync_to_async(resolve_recipient_user, thread_sensitive=True)(q)
+    if not found:
+        raise HTTPException(404, "No Freshie CoinTracker account matches that username, email, or receive address.")
+    if found.pk == user.pk:
+        raise HTTPException(400, "You cannot send funds or coins to your own account.")
+    if not found.is_active:
+        raise HTTPException(400, "This recipient account is currently suspended.")
+    return {
+        "username": found.username,
+        "receive_address": make_receive_address(found),
+        "full_name": f"{found.first_name} {found.last_name}".strip(),
     }
 
 
@@ -908,6 +942,34 @@ async def transfer_coin(body: schemas.CoinTransferIn, user=Depends(current_user)
     }
 
 
+@router.get("/crypto/receive-info", tags=["trading"])
+async def crypto_receive_info(user=Depends(current_user)):
+    """Return the user's unique Freshie CoinTracker receive address and incoming coin transfers."""
+    received_rows = (
+        CoinTransaction.objects.filter(counterparty=user, transaction_type=CoinTransaction.TRANSFER)
+        .select_related("user")
+        .order_by("-created_at")[:50]
+    )
+    received = [
+        {
+            "reference": tx.reference,
+            "coin_id": tx.coin_id,
+            "amount": str(tx.amount.normalize()),
+            "sender": tx.user.username,
+            "note": tx.note,
+            "status": tx.status,
+            "created_at": tx.created_at.isoformat(),
+        }
+        async for tx in received_rows
+    ]
+    return {
+        "username": user.username,
+        "email": user.email,
+        "receive_address": make_receive_address(user),
+        "received_transactions": received,
+    }
+
+
 @router.get("/crypto/transactions", tags=["trading"])
 async def crypto_transactions(user=Depends(current_user), limit: int = Query(50, ge=1, le=200)):
     rows = (
@@ -1147,6 +1209,36 @@ def create_app(django_asgi_app) -> FastAPI:
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        messages = []
+        for err in exc.errors():
+            loc = [str(x) for x in err.get("loc", []) if x not in ("body", "query", "path")]
+            field = ".".join(loc)
+            msg = err.get("msg", "Invalid input")
+            messages.append(f"{field}: {msg}" if field else msg)
+        return JSONResponse(status_code=422, content={"detail": "; ".join(messages) or "Invalid request input."})
+
+    @app.exception_handler(InvalidOperation)
+    async def decimal_exception_handler(request: Request, exc: InvalidOperation):
+        return JSONResponse(status_code=400, content={"detail": "Invalid numeric amount provided."})
+
+    @app.exception_handler(IntegrityError)
+    async def integrity_exception_handler(request: Request, exc: IntegrityError):
+        log.warning("Integrity error on %s: %s", request.url.path, exc)
+        return JSONResponse(status_code=409, content={"detail": "A duplicate or conflicting record prevented this action."})
+
+    @app.exception_handler(OperationalError)
+    async def db_operational_handler(request: Request, exc: OperationalError):
+        log.error("Database operational error on %s: %s", request.url.path, exc)
+        return JSONResponse(status_code=503, content={"detail": "Database is temporarily busy. Please try again in a moment."})
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        log.exception("Unhandled error on %s", request.url.path)
+        return JSONResponse(status_code=500, content={"detail": "An unexpected error occurred. Please try again."})
+
     app.include_router(router)
     app.mount("/", django_asgi_app)  # everything else -> Django
     return app

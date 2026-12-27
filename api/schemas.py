@@ -31,6 +31,7 @@ class UserOut(BaseModel):
     id: int
     username: str
     email: Optional[str] = None
+    receive_address: Optional[str] = None
     is_staff: bool = False
     is_superuser: bool = False
 

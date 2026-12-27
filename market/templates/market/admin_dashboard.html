@@ -7,13 +7,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script>document.documentElement.setAttribute("data-theme", localStorage.getItem("freshie_theme") || "dark");</script>
 <style>
-  :root {
+  :root, [data-theme="dark"] {
     --black:#0a0a0a; --black-2:#121212; --black-3:#181818; --black-4:#232323;
     --yellow:#f5c518; --yellow-hover:#ffcf24; --yellow-soft:rgba(245,197,24,.09);
     --border:rgba(255,255,255,.08); --border-y:rgba(245,197,24,.35);
-    --text:#f0f0f0; --muted:#8a8a8a; --up:#22c55e; --down:#ef4444;
+    --text:#f0f0f0; --heading:#ffffff; --muted:#8a8a8a; --up:#22c55e; --down:#ef4444;
     --radius:14px; --radius-sm:8px;
+  }
+  [data-theme="light"] {
+    --black:#f4f5f7; --black-2:#ffffff; --black-3:#f8f9fb; --black-4:#eceef2;
+    --yellow:#b48200; --yellow-hover:#ca9a04; --yellow-soft:rgba(234,179,8,.11);
+    --border:rgba(17,24,39,.1); --border-y:rgba(180,130,0,.4);
+    --text:#1f2937; --heading:#111827; --muted:#5b6472; --up:#15803d; --down:#dc2626;
   }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--black); color:var(--text); font-family:'Inter',system-ui,sans-serif; font-size:14.5px; line-height:1.5; min-height:100vh; }
@@ -83,7 +90,8 @@
       </div>
     </a>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <a class="btn" href="/">← Back to Dashboard</a>
+      <button class="btn" id="admThemeBtn" onclick="toggleAdmTheme()">☀️ Light</button>
+      <a class="btn" href="/">← Back to App</a>
       <a class="btn" href="/admin/" target="_blank">⚙ Django Admin</a>
       <button class="btn btn-yellow" id="refreshBtn" onclick="loadAll()" style="display:none">↻ Refresh Data</button>
     </div>
@@ -186,6 +194,16 @@
 <div id="toastBox"></div>
 
 <script>
+function applyAdmTheme(t) {
+  const mode = t === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", mode);
+  localStorage.setItem("freshie_theme", mode);
+  const b = document.getElementById("admThemeBtn");
+  if (b) b.textContent = mode === "light" ? "🌙 Dark" : "☀️ Light";
+}
+function toggleAdmTheme() { applyAdmTheme((document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark"); }
+applyAdmTheme(localStorage.getItem("freshie_theme") || "dark");
+
 let token = localStorage.getItem("crypto_token") || "";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = (n, d=2) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: d });
