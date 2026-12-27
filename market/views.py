@@ -6,6 +6,10 @@ def profile_page(request):
     return render(request, "market/profile.html")
 
 
+def admin_monitor(request):
+    return render(request, "market/admin_dashboard.html")
+
+
 def dashboard(request):
     return render(
         request,

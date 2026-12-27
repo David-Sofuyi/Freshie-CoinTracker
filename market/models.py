@@ -183,7 +183,7 @@ class PaystackDedicatedAccount(models.Model):
 
 
 class UserProfile(models.Model):
-    """Additional personal details belonging to one CryptoTracker account."""
+    """Additional personal details belonging to one Freshie CoinTracker account."""
     GENDER_CHOICES = [("male", "Male"), ("female", "Female"), ("other", "Other"), ("prefer_not_to_say", "Prefer not to say")]
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     phone_number = models.CharField(max_length=30, blank=True)
@@ -192,3 +192,41 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"Profile for {self.user.username}"
+
+
+class CoinTransaction(models.Model):
+    """Records crypto buys, sells, and peer-to-peer coin transfers."""
+    BUY = "buy"
+    SELL = "sell"
+    TRANSFER = "transfer"
+    TYPES = [(BUY, "Buy"), (SELL, "Sell"), (TRANSFER, "Transfer")]
+
+    PENDING = "pending"
+    SUCCESS = "success"
+    FAILED = "failed"
+    STATUSES = [(PENDING, "Pending"), (SUCCESS, "Success"), (FAILED, "Failed")]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="coin_transactions")
+    counterparty = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="received_coin_transactions",
+        null=True,
+        blank=True,
+    )
+    transaction_type = models.CharField(max_length=12, choices=TYPES)
+    coin_id = models.CharField(max_length=64, db_index=True)
+    amount = models.DecimalField(max_digits=30, decimal_places=12)
+    unit_price = models.DecimalField(max_digits=30, decimal_places=12, null=True, blank=True)
+    quote_currency = models.CharField(max_length=3, blank=True)
+    total_fiat = models.DecimalField(max_digits=24, decimal_places=8, null=True, blank=True)
+    reference = models.CharField(max_length=100, unique=True)
+    note = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default=SUCCESS)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} {self.transaction_type} {self.amount} {self.coin_id}"

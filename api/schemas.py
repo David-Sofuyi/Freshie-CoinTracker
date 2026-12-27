@@ -22,6 +22,8 @@ class LoginIn(BaseModel):
 class TokenOut(BaseModel):
     token: str
     username: Optional[str] = None
+    is_staff: Optional[bool] = None
+    is_superuser: Optional[bool] = None
     email_notification_sent: Optional[bool] = None
 
 
@@ -29,6 +31,8 @@ class UserOut(BaseModel):
     id: int
     username: str
     email: Optional[str] = None
+    is_staff: bool = False
+    is_superuser: bool = False
 
 
 class WatchlistIn(BaseModel):
@@ -118,13 +122,27 @@ class PasswordResetConfirmIn(BaseModel):
 
 class WalletDepositIn(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
-    currency: Literal["NGN"] = "NGN"
+    currency: Literal["NGN", "USD"] = "NGN"
+
+
+class BankTransferDepositIn(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    currency: Literal["NGN", "USD"] = "NGN"
+    sender_name: str = Field(min_length=2, max_length=120)
+    bank_reference: str = Field(min_length=3, max_length=100)
 
 
 class WalletTransferIn(BaseModel):
-    recipient_username: str = Field(min_length=3, max_length=150)
+    recipient_username: str = Field(min_length=2, max_length=254)
     amount: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     currency: Literal["NGN", "USD"]
+
+
+class CoinTransferIn(BaseModel):
+    recipient: str = Field(min_length=2, max_length=254)
+    coin_id: str = Field(min_length=1, max_length=64)
+    amount: Decimal = Field(gt=0, max_digits=30, decimal_places=12)
+    note: str = Field(default="", max_length=255)
 
 
 class WalletWithdrawalIn(BaseModel):
@@ -160,6 +178,11 @@ class USDWithdrawalIn(BaseModel):
 
 class TradeRequestIn(BaseModel):
     side: Literal["buy", "sell"]
-    coin: str = Field(min_length=2, max_length=12)
-    amount: Decimal = Field(gt=0, max_digits=24, decimal_places=10)
-    quote_currency: Literal["NGN", "USD"] = "NGN"
+    coin_id: str = Field(min_length=1, max_length=64)
+    amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=30, decimal_places=12)
+    fiat_amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=24, decimal_places=2)
+    quote_currency: Literal["NGN", "USD"] = "USD"
+
+
+class AdminRejectDepositIn(BaseModel):
+    reason: str = Field(default="", max_length=200)

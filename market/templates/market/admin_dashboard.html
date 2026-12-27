@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Account Monitor · Freshie CoinTracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --black:#0a0a0a; --black-2:#121212; --black-3:#181818; --black-4:#232323;
+    --yellow:#f5c518; --yellow-hover:#ffcf24; --yellow-soft:rgba(245,197,24,.09);
+    --border:rgba(255,255,255,.08); --border-y:rgba(245,197,24,.35);
+    --text:#f0f0f0; --muted:#8a8a8a; --up:#22c55e; --down:#ef4444;
+    --radius:14px; --radius-sm:8px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--black); color:var(--text); font-family:'Inter',system-ui,sans-serif; font-size:14.5px; line-height:1.5; min-height:100vh; }
+  .wrap { max-width:1240px; margin:0 auto; padding:20px 20px 56px; }
+  .topbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; padding-bottom:18px; border-bottom:1px solid var(--border); margin-bottom:24px; }
+  .brand { display:flex; align-items:center; gap:12px; text-decoration:none; color:#fff; }
+  .brand-icon { width:40px; height:40px; border-radius:10px; background:var(--yellow); color:#000; font-weight:900; font-size:20px; display:flex; align-items:center; justify-content:center; }
+  .brand h1 { font-size:1.2rem; font-weight:800; }
+  .brand h1 span { color:var(--yellow); }
+  .brand small { display:block; color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.06em; }
+  .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--black-3); color:#fff; font-weight:600; font-size:.82rem; cursor:pointer; text-decoration:none; font-family:inherit; transition:.2s; }
+  .btn:hover { border-color:var(--border-y); color:var(--yellow); }
+  .btn-yellow { background:var(--yellow); color:#000; border-color:var(--yellow); font-weight:700; }
+  .btn-yellow:hover { background:var(--yellow-hover); color:#000; }
+  .btn-green { background:rgba(34,197,94,.16); border-color:rgba(34,197,94,.4); color:var(--up); }
+  .btn-danger { background:rgba(239,68,68,.14); border-color:rgba(239,68,68,.4); color:var(--down); }
+  .btn-sm { padding:5px 10px; font-size:.76rem; }
+
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px,1fr)); gap:14px; margin-bottom:26px; }
+  .stat { background:var(--black-2); border:1px solid var(--border); border-radius:var(--radius); padding:16px 18px; }
+  .stat-label { font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-bottom:6px; }
+  .stat-val { font-size:1.35rem; font-weight:800; font-family:'JetBrains Mono',monospace; color:#fff; }
+  .stat-val.y { color:var(--yellow); }
+
+  .tabs { display:flex; gap:8px; background:var(--black-2); border:1px solid var(--border); padding:6px; border-radius:var(--radius); margin-bottom:20px; overflow-x:auto; }
+  .tab { padding:9px 16px; border-radius:var(--radius-sm); border:1px solid transparent; background:transparent; color:var(--muted); font-weight:600; cursor:pointer; font-family:inherit; white-space:nowrap; }
+  .tab.active { background:var(--black-3); border-color:var(--border-y); color:var(--yellow); }
+
+  .bar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; }
+  .bar h2 { font-size:.9rem; text-transform:uppercase; letter-spacing:.08em; color:var(--yellow); }
+  .input { background:var(--black-2); border:1px solid var(--border); color:#fff; border-radius:var(--radius-sm); padding:9px 14px; font-size:.86rem; font-family:inherit; outline:none; }
+  .input:focus { border-color:var(--yellow); }
+
+  .card { background:var(--black-2); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; margin-bottom:24px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; min-width:780px; }
+  thead tr { background:var(--black-3); border-bottom:1px solid var(--border-y); }
+  th, td { padding:12px 14px; text-align:left; border-bottom:1px solid var(--border); font-size:.84rem; }
+  th { font-size:.72rem; text-transform:uppercase; letter-spacing:.07em; color:var(--yellow); }
+  tbody tr:hover { background:var(--yellow-soft); }
+  .mono { font-family:'JetBrains Mono',monospace; }
+  .pill { display:inline-block; padding:3px 8px; border-radius:999px; font-size:.72rem; font-weight:700; text-transform:uppercase; }
+  .pill.active, .pill.success { background:rgba(34,197,94,.16); color:var(--up); }
+  .pill.suspended, .pill.failed { background:rgba(239,68,68,.16); color:var(--down); }
+  .pill.pending, .pill.admin { background:rgba(245,197,24,.16); color:var(--yellow); }
+  .chip { display:inline-block; background:var(--black-4); border:1px solid var(--border); border-radius:6px; padding:2px 7px; font-size:.74rem; margin:2px; font-family:'JetBrains Mono',monospace; }
+
+  .login-gate { max-width:420px; margin:64px auto; background:var(--black-2); border:1px solid var(--border-y); border-radius:var(--radius); padding:28px; }
+  .login-gate h2 { color:#fff; margin-bottom:6px; }
+  .login-gate h2 span { color:var(--yellow); }
+  .login-gate p { color:var(--muted); font-size:.86rem; margin-bottom:18px; }
+  .fg { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+  .fg label { font-size:.75rem; text-transform:uppercase; color:var(--muted); font-weight:600; }
+  .err { background:rgba(239,68,68,.14); border:1px solid rgba(239,68,68,.35); color:#fca5a5; padding:10px 12px; border-radius:8px; font-size:.84rem; margin-bottom:14px; display:none; }
+  #toastBox { position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:8px; z-index:99; }
+  .toast { background:var(--black-2); border:1px solid var(--border-y); border-left:4px solid var(--yellow); padding:12px 16px; border-radius:8px; font-size:.84rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/">
+      <div class="brand-icon">🛡</div>
+      <div>
+        <h1>Freshie <span>CoinTracker</span> Admin</h1>
+        <small>All Accounts · Wallets · Bank Transfers · Crypto Activity</small>
+      </div>
+    </a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn" href="/">← Back to Dashboard</a>
+      <a class="btn" href="/admin/" target="_blank">⚙ Django Admin</a>
+      <button class="btn btn-yellow" id="refreshBtn" onclick="loadAll()" style="display:none">↻ Refresh Data</button>
+    </div>
+  </header>
+
+  <!-- Admin Login Gate -->
+  <div class="login-gate" id="loginGate" style="display:none">
+    <h2>Admin <span>Sign In</span></h2>
+    <p>Sign in with a staff or superuser account to monitor all Freshie CoinTracker accounts and approve bank transfers.</p>
+    <div class="err" id="gateErr"></div>
+    <form onsubmit="adminLogin(event)">
+      <div class="fg"><label>Admin Username</label><input class="input" id="admUser" required placeholder="e.g. admin"></div>
+      <div class="fg"><label>Password</label><input class="input" type="password" id="admPass" required></div>
+      <button class="btn btn-yellow" type="submit" style="width:100%;justify-content:center;padding:11px">Sign In to Admin Monitor</button>
+    </form>
+  </div>
+
+  <!-- Main Admin Console -->
+  <div id="adminBody" style="display:none">
+    <div class="stats">
+      <div class="stat"><div class="stat-label">👥 Total Accounts</div><div class="stat-val y" id="kUsers">0</div></div>
+      <div class="stat"><div class="stat-label">✅ Active Accounts</div><div class="stat-val" id="kActive">0</div></div>
+      <div class="stat"><div class="stat-label">🇳🇬 Total NGN Balances</div><div class="stat-val y" id="kNgn">₦0.00</div></div>
+      <div class="stat"><div class="stat-label">🇺🇸 Total USD Balances</div><div class="stat-val y" id="kUsd">$0.00</div></div>
+      <div class="stat"><div class="stat-label">🏦 Pending Deposits</div><div class="stat-val" id="kPending" style="color:var(--yellow)">0</div></div>
+      <div class="stat"><div class="stat-label">⚡ Trades &amp; Transfers</div><div class="stat-val" id="kTrades">0</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" id="t-accounts" onclick="showTab('accounts')">👥 All User Accounts</button>
+      <button class="tab" id="t-deposits" onclick="showTab('deposits')">🏦 Deposits &amp; Bank Approvals</button>
+      <button class="tab" id="t-transactions" onclick="showTab('transactions')">📜 All Platform Transactions</button>
+    </div>
+
+    <!-- Tab 1: Accounts -->
+    <section id="sec-accounts">
+      <div class="bar">
+        <h2>Registered Accounts</h2>
+        <input class="input" id="acctSearch" placeholder="🔍 Search username, email, name…" oninput="loadAccounts()" style="width:280px">
+      </div>
+      <div class="card"><div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>User</th><th>Role &amp; Status</th><th>NGN Wallet</th><th>USD Wallet</th><th>Crypto Holdings</th><th>Activity</th><th>Joined</th><th>Control</th>
+            </tr>
+          </thead>
+          <tbody id="accountsRows"><tr><td colspan="8" style="text-align:center;color:var(--muted);padding:30px">Loading accounts…</td></tr></tbody>
+        </table>
+      </div></div>
+    </section>
+
+    <!-- Tab 2: Deposits -->
+    <section id="sec-deposits" style="display:none">
+      <div class="bar">
+        <h2>Wallet Deposits (Bank Transfers &amp; Paystack)</h2>
+        <select class="input" id="depFilter" onchange="loadDeposits()">
+          <option value="">All Statuses</option>
+          <option value="pending" selected>Pending Approval</option>
+          <option value="success">Approved / Paid</option>
+          <option value="failed">Rejected / Failed</option>
+        </select>
+      </div>
+      <div class="card"><div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th><th>User</th><th>Method</th><th>Amount</th><th>Details / Reference</th><th>Status</th><th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="depositsRows"><tr><td colspan="7" style="text-align:center;color:var(--muted);padding:30px">Loading deposits…</td></tr></tbody>
+        </table>
+      </div></div>
+    </section>
+
+    <!-- Tab 3: Transactions -->
+    <section id="sec-transactions" style="display:none">
+      <div class="bar"><h2>Crypto Trades &amp; Coin Transfers</h2></div>
+      <div class="card"><div class="scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>User</th><th>Type</th><th>Coin &amp; Quantity</th><th>Value / Recipient</th><th>Reference</th></tr>
+          </thead>
+          <tbody id="coinTxRows"><tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">Loading…</td></tr></tbody>
+        </table>
+      </div></div>
+
+      <div class="bar"><h2>Fiat Wallet Ledger Activity</h2></div>
+      <div class="card"><div class="scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>User</th><th>Type</th><th>Amount</th><th>Status</th><th>Description</th></tr>
+          </thead>
+          <tbody id="walletTxRows"><tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">Loading…</td></tr></tbody>
+        </table>
+      </div></div>
+    </section>
+  </div>
+</div>
+<div id="toastBox"></div>
+
+<script>
+let token = localStorage.getItem("crypto_token") || "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n, d=2) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: d });
+function toast(msg) {
+  const b = document.getElementById("toastBox");
+  const el = document.createElement("div"); el.className = "toast"; el.textContent = msg; b.appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+function showTab(name) {
+  ["accounts", "deposits", "transactions"].forEach(t => {
+    document.getElementById("sec-" + t).style.display = t === name ? "block" : "none";
+    document.getElementById("t-" + t).classList.toggle("active", t === name);
+  });
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json", ...(opts.headers || {}) }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  return data;
+}
+
+async function adminLogin(e) {
+  e.preventDefault();
+  const err = document.getElementById("gateErr"); err.style.display = "none";
+  try {
+    const res = await fetch("/api/auth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: document.getElementById("admUser").value.trim(), password: document.getElementById("admPass").value })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Invalid credentials");
+    if (!data.is_staff && !data.is_superuser) throw new Error("This account does not have administrator privileges.");
+    token = data.token;
+    localStorage.setItem("crypto_token", token);
+    await init();
+  } catch (ex) { err.textContent = ex.message; err.style.display = "block"; }
+}
+
+async function loadOverview() {
+  const o = await api("/api/admin/overview");
+  document.getElementById("kUsers").textContent = o.total_users;
+  document.getElementById("kActive").textContent = o.active_users;
+  document.getElementById("kNgn").textContent = "₦" + fmt(o.total_ngn_balance);
+  document.getElementById("kUsd").textContent = "$" + fmt(o.total_usd_balance);
+  document.getElementById("kPending").textContent = o.pending_deposits;
+  document.getElementById("kTrades").textContent = Number(o.total_trades) + Number(o.total_coin_transfers);
+}
+
+async function loadAccounts() {
+  const q = document.getElementById("acctSearch").value.trim();
+  const rows = await api("/api/admin/accounts" + (q ? `?q=${encodeURIComponent(q)}` : ""));
+  const tbody = document.getElementById("accountsRows");
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:28px">No matching accounts found.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(u => `
+    <tr>
+      <td>
+        <strong>${esc(u.username)}</strong> ${u.full_name ? `<span style="color:var(--muted)">(${esc(u.full_name)})</span>` : ""}
+        <div style="font-size:.76rem;color:var(--muted)">${esc(u.email || "No email")} ${u.phone_number ? "· " + esc(u.phone_number) : ""}</div>
+      </td>
+      <td>
+        ${u.is_superuser || u.is_staff ? '<span class="pill admin">Admin</span> ' : ''}
+        <span class="pill ${u.is_active ? 'active' : 'suspended'}">${u.is_active ? 'Active' : 'Suspended'}</span>
+      </td>
+      <td class="mono">₦${fmt(u.ngn_balance)}</td>
+      <td class="mono">$${fmt(u.usd_balance)}</td>
+      <td>${u.holdings.length ? u.holdings.map(h => `<span class="chip">${esc(h.amount)} ${esc(h.coin_id.toUpperCase())}</span>`).join("") : '<span style="color:var(--muted)">None</span>'}</td>
+      <td style="font-size:.78rem;color:var(--muted)">${u.trades_count} trades · ${u.watchlist_count} stars · ${u.alerts_count} alerts</td>
+      <td style="font-size:.78rem;color:var(--muted)">${new Date(u.date_joined).toLocaleDateString()}</td>
+      <td>
+        <button class="btn btn-sm ${u.is_active ? 'btn-danger' : 'btn-green'}" onclick="toggleUser(${u.id})">
+          ${u.is_active ? 'Suspend' : 'Activate'}
+        </button>
+      </td>
+    </tr>`).join("");
+}
+
+async function toggleUser(userId) {
+  try {
+    const res = await api(`/api/admin/accounts/${userId}/toggle-active`, { method: "POST" });
+    toast(`Account @${res.username} is now ${res.is_active ? "Active" : "Suspended"}.`);
+    await Promise.all([loadOverview(), loadAccounts()]);
+  } catch (ex) { toast(ex.message); }
+}
+
+async function loadDeposits() {
+  const st = document.getElementById("depFilter").value;
+  const rows = await api("/api/admin/deposits" + (st ? `?status=${encodeURIComponent(st)}` : ""));
+  const tbody = document.getElementById("depositsRows");
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:28px">No deposits matching this filter.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(d => `
+    <tr>
+      <td style="font-size:.78rem">${new Date(d.created_at).toLocaleString()}</td>
+      <td><strong>${esc(d.username)}</strong><div style="font-size:.74rem;color:var(--muted)">${esc(d.email)}</div></td>
+      <td>${esc(d.provider)}</td>
+      <td class="mono" style="color:var(--yellow);font-weight:700">${d.currency === "NGN" ? "₦" : "$"}${fmt(d.amount)}</td>
+      <td><div>${esc(d.description)}</div><div class="mono" style="font-size:.74rem;color:var(--muted)">${esc(d.reference)}</div></td>
+      <td><span class="pill ${esc(d.status)}">${esc(d.status)}</span></td>
+      <td style="white-space:nowrap">
+        ${d.status === "pending" ? `
+          <button class="btn btn-sm btn-green" onclick="approveDep('${esc(d.reference)}')">✓ Approve</button>
+          <button class="btn btn-sm btn-danger" onclick="rejectDep('${esc(d.reference)}')">✕ Reject</button>
+        ` : '<span style="color:var(--muted)">—</span>'}
+      </td>
+    </tr>`).join("");
+}
+
+async function approveDep(ref) {
+  try {
+    const res = await api(`/api/admin/deposits/${encodeURIComponent(ref)}/approve`, { method: "POST" });
+    toast(`Approved ${res.reference}: credited ${res.amount} ${res.currency} to @${res.username}`);
+    await loadAll();
+  } catch (ex) { toast(ex.message); }
+}
+
+async function rejectDep(ref) {
+  const reason = prompt("Optional rejection reason:") ?? "";
+  try {
+    await api(`/api/admin/deposits/${encodeURIComponent(ref)}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
+    toast(`Rejected deposit ${ref}`);
+    await loadAll();
+  } catch (ex) { toast(ex.message); }
+}
+
+async function loadTransactions() {
+  const data = await api("/api/admin/transactions");
+  document.getElementById("coinTxRows").innerHTML = data.coin_transactions.length
+    ? data.coin_transactions.map(c => `
+        <tr>
+          <td style="font-size:.78rem">${new Date(c.created_at).toLocaleString()}</td>
+          <td><strong>${esc(c.username)}</strong></td>
+          <td><span class="pill ${c.type === 'buy' ? 'success' : 'pending'}">${esc(c.type)}</span></td>
+          <td class="mono">${esc(c.amount)} ${esc(c.coin_id.toUpperCase())}</td>
+          <td>${c.counterparty ? `To @${esc(c.counterparty)}` : `${esc(c.quote_currency)} ${fmt(c.total_fiat)}`}</td>
+          <td class="mono" style="font-size:.76rem;color:var(--muted)">${esc(c.reference)}</td>
+        </tr>`).join("")
+    : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">No crypto trades or transfers yet.</td></tr>';
+
+  document.getElementById("walletTxRows").innerHTML = data.wallet_transactions.length
+    ? data.wallet_transactions.map(w => `
+        <tr>
+          <td style="font-size:.78rem">${new Date(w.created_at).toLocaleString()}</td>
+          <td><strong>${esc(w.username)}</strong></td>
+          <td>${esc(w.type)}</td>
+          <td class="mono">${w.currency === "NGN" ? "₦" : "$"}${fmt(w.amount)}</td>
+          <td><span class="pill ${esc(w.status)}">${esc(w.status)}</span></td>
+          <td style="color:var(--muted)">${esc(w.description)}</td>
+        </tr>`).join("")
+    : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">No wallet activity yet.</td></tr>';
+}
+
+async function loadAll() {
+  await Promise.all([loadOverview(), loadAccounts(), loadDeposits(), loadTransactions()]);
+}
+
+async function init() {
+  if (!token) {
+    document.getElementById("loginGate").style.display = "block";
+    document.getElementById("adminBody").style.display = "none";
+    document.getElementById("refreshBtn").style.display = "none";
+    return;
+  }
+  try {
+    const me = await api("/api/auth/me");
+    if (!me.is_staff && !me.is_superuser) throw new Error("Admin access required");
+    document.getElementById("loginGate").style.display = "none";
+    document.getElementById("adminBody").style.display = "block";
+    document.getElementById("refreshBtn").style.display = "inline-flex";
+    await loadAll();
+  } catch (ex) {
+    document.getElementById("loginGate").style.display = "block";
+    document.getElementById("adminBody").style.display = "none";
+    document.getElementById("refreshBtn").style.display = "none";
+    if (token) {
+      const err = document.getElementById("gateErr");
+      err.textContent = ex.message;
+      err.style.display = "block";
+    }
+  }
+}
+init();
+</script>
+</body>
+</html>

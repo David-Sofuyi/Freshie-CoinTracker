@@ -16,3 +16,10 @@ async def current_user(authorization: str | None = Header(default=None)):
     if not token.user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "User disabled")
     return token.user
+
+
+async def current_admin_user(user=Depends(current_user)):
+    """Require an authenticated staff or superuser account for admin monitoring endpoints."""
+    if not (user.is_staff or user.is_superuser):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Administrator access required")
+    return user

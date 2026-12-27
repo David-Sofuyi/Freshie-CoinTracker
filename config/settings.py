@@ -114,5 +114,12 @@ EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "CryptoTracker <no-reply@example.com>")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "Freshie CoinTracker <no-reply@freshiecointracker.com>")
 PASSWORD_RESET_CODE_MINUTES = int(os.getenv("PASSWORD_RESET_CODE_MINUTES", "10"))
+
+# Wallet funding & exchange defaults
+PAYSTACK_DEMO_MODE = os.getenv("PAYSTACK_DEMO_MODE", "1" if DEBUG else "0") == "1"
+BANK_TRANSFER_BANK_NAME = os.getenv("BANK_TRANSFER_BANK_NAME", "Wema Bank (Freshie Settlement)")
+BANK_TRANSFER_ACCOUNT_NUMBER = os.getenv("BANK_TRANSFER_ACCOUNT_NUMBER", "0123456789")
+BANK_TRANSFER_ACCOUNT_NAME = os.getenv("BANK_TRANSFER_ACCOUNT_NAME", "Freshie CoinTracker Ltd")
+NGN_USD_FALLBACK_RATE = float(os.getenv("NGN_USD_FALLBACK_RATE", "1600"))

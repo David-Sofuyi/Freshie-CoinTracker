@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
 from api import poller
 from api.portfolio import valuate
@@ -104,7 +104,7 @@ class PriceClientTests(SimpleTestCase):
         self.assertEqual(data, {})
 
 
-class AuthApiTests(TestCase):
+class AuthApiTests(TransactionTestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
         from config.asgi import application
@@ -134,3 +134,154 @@ class AuthApiTests(TestCase):
         })
         self.assertEqual(res_login.status_code, 200)
         self.assertEqual(res_login.json()["token"], token)
+
+    def test_register_email_and_forgot_password_code_flow(self):
+        import re
+        from django.core import mail
+        from django.test import override_settings
+
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            mail.outbox.clear()
+            res = self.client.post("/api/auth/register", json={
+                "username": "emailuser",
+                "password": "InitialPassword123!",
+                "email": "emailuser@example.com",
+            })
+            self.assertEqual(res.status_code, 201)
+            self.assertTrue(res.json()["email_notification_sent"])
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertIn("Freshie CoinTracker", mail.outbox[0].subject)
+
+            # Request forgot-password reset code
+            res_forgot = self.client.post("/api/auth/password/forgot", json={"email": "emailuser@example.com"})
+            self.assertEqual(res_forgot.status_code, 202)
+            self.assertEqual(len(mail.outbox), 2)
+            match = re.search(r"\b(\d{6})\b", mail.outbox[1].body)
+            self.assertIsNotNone(match)
+            code = match.group(1)
+
+            # Reset password using the 6-digit code
+            res_reset = self.client.post("/api/auth/password/reset", json={
+                "email": "emailuser@example.com",
+                "code": code,
+                "new_password": "BrandNewPassword456!",
+            })
+            self.assertEqual(res_reset.status_code, 200)
+
+            # Login with new password succeeds
+            res_login = self.client.post("/api/auth/token", json={
+                "username": "emailuser",
+                "password": "BrandNewPassword456!",
+            })
+            self.assertEqual(res_login.status_code, 200)
+
+    def test_funding_trading_coin_transfer_and_admin_monitor(self):
+        from django.test import override_settings
+        from api.price_client import price_client
+
+        # Create admin user + two regular users
+        admin_user = User.objects.create_superuser("superadmin", "admin@example.com", "AdminPass123!")
+        admin_token = self.client.post("/api/auth/token", json={"username": "superadmin", "password": "AdminPass123!"}).json()["token"]
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+        alice_res = self.client.post("/api/auth/register", json={
+            "username": "alice_trader",
+            "password": "TraderPassword123!",
+            "email": "alice_trader@example.com",
+        })
+        alice_token = alice_res.json()["token"]
+        alice_headers = {"Authorization": f"Bearer {alice_token}"}
+
+        bob_res = self.client.post("/api/auth/register", json={
+            "username": "bob_receiver",
+            "password": "TraderPassword123!",
+            "email": "bob_receiver@example.com",
+        })
+        bob_token = bob_res.json()["token"]
+        bob_headers = {"Authorization": f"Bearer {bob_token}"}
+
+        # 1. Fund via Paystack sandbox
+        with override_settings(PAYSTACK_DEMO_MODE=True):
+            dep = self.client.post("/api/wallets/deposit", json={"amount": "1000.00", "currency": "USD"}, headers=alice_headers)
+            self.assertEqual(dep.status_code, 201)
+            dep_ref = dep.json()["reference"]
+            ver = self.client.post(f"/api/wallets/deposit/verify/{dep_ref}", headers=alice_headers)
+            self.assertEqual(ver.status_code, 200)
+            self.assertEqual(ver.json()["status"], "success")
+
+        # 2. Fund via Bank Transfer + Admin Approval
+        bt = self.client.post("/api/wallets/deposit/bank-transfer", json={
+            "amount": "500.00",
+            "currency": "USD",
+            "sender_name": "Alice Trader",
+            "bank_reference": "NIP-998877",
+        }, headers=alice_headers)
+        self.assertEqual(bt.status_code, 201)
+        bt_ref = bt.json()["reference"]
+        self.assertEqual(bt.json()["status"], "pending")
+
+        # Regular user cannot access admin endpoints
+        self.assertEqual(self.client.get("/api/admin/overview", headers=alice_headers).status_code, 403)
+
+        # Admin approves bank transfer
+        approve = self.client.post(f"/api/admin/deposits/{bt_ref}/approve", headers=admin_headers)
+        self.assertEqual(approve.status_code, 200)
+        self.assertEqual(approve.json()["status"], "success")
+
+        # Verify Alice USD wallet balance is now 1500.00
+        wallets = {w["currency"]: Decimal(w["balance"]) for w in self.client.get("/api/wallets", headers=alice_headers).json()}
+        self.assertEqual(wallets["USD"], Decimal("1500.00"))
+
+        # 3. Buy coin (mock price = $50,000 for bitcoin)
+        async def fake_prices(ids, vs=None):
+            return {"bitcoin": {"coin_id": "bitcoin", "vs_currency": (vs or "usd"), "price": 50000.0, "change_24h": 1.5, "market_cap": 1e12, "last_updated_at": 1700000000}}
+
+        with patch.object(price_client, "get_prices", side_effect=fake_prices):
+            buy = self.client.post("/api/trades", json={
+                "side": "buy",
+                "coin_id": "bitcoin",
+                "fiat_amount": "1000.00",
+                "quote_currency": "USD",
+            }, headers=alice_headers)
+            self.assertEqual(buy.status_code, 201)
+            self.assertEqual(Decimal(buy.json()["coin_balance"]), Decimal("0.02000000"))
+
+            # 4. Transfer 0.005 BTC from Alice to Bob
+            tr = self.client.post("/api/crypto/transfer", json={
+                "recipient": "bob_receiver",
+                "coin_id": "bitcoin",
+                "amount": "0.005",
+                "note": "Payment",
+            }, headers=alice_headers)
+            self.assertEqual(tr.status_code, 201)
+
+            # 5. Sell 0.005 BTC from Alice
+            sell = self.client.post("/api/trades", json={
+                "side": "sell",
+                "coin_id": "bitcoin",
+                "amount": "0.005",
+                "quote_currency": "USD",
+            }, headers=alice_headers)
+            self.assertEqual(sell.status_code, 201)
+            self.assertEqual(Decimal(sell.json()["coin_balance"]), Decimal("0.01000000"))
+
+            # Verify Bob received 0.005 BTC
+            bob_port = self.client.get("/api/portfolio", headers=bob_headers).json()
+            self.assertEqual(len(bob_port["holdings"]), 1)
+            self.assertEqual(Decimal(bob_port["holdings"][0]["amount"]), Decimal("0.005"))
+
+        # 6. Admin monitor overview & accounts list
+        overview = self.client.get("/api/admin/overview", headers=admin_headers).json()
+        self.assertGreaterEqual(overview["total_users"], 3)
+        self.assertEqual(overview["total_trades"], 2)
+        self.assertEqual(overview["total_coin_transfers"], 1)
+
+        accounts = self.client.get("/api/admin/accounts", headers=admin_headers).json()
+        usernames = [a["username"] for a in accounts]
+        self.assertIn("alice_trader", usernames)
+        self.assertIn("bob_receiver", usernames)
+
+        # 7. Admin monitor page renders HTML
+        res_adm_page = self.client.get("/admin-monitor/")
+        self.assertEqual(res_adm_page.status_code, 200)
+        self.assertIn("Admin Account Monitor", res_adm_page.text)
