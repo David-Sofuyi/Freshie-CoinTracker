@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
+from django.db import transaction
 
-from api.wallet import approve_deposit, balance as wallet_balance
+from api.wallet import approve_deposit, balance as wallet_balance, get_wallet
 from .models import (
     AccountRecovery,
     ApiToken,
@@ -76,22 +77,60 @@ class WalletAccountAdmin(admin.ModelAdmin):
 
 @admin.register(WalletTransaction)
 class WalletTransactionAdmin(admin.ModelAdmin):
-    list_display = ("reference", "user", "transaction_type", "currency", "amount", "provider", "status", "created_at")
+    list_display = ("reference", "user", "transaction_type", "currency", "amount", "provider", "status", "ledger_credited", "created_at")
     list_filter = ("transaction_type", "currency", "status", "provider")
     search_fields = ("reference", "user__username", "user__email", "provider_reference", "description")
     readonly_fields = ("reference", "created_at", "updated_at")
     actions = ["approve_pending_deposits"]
 
+    @admin.display(boolean=True, description="Credited")
+    def ledger_credited(self, obj):
+        return obj.entries.exists()
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        # If an admin marks a deposit as 'success' directly on the change page,
+        # automatically post the double-entry ledger credit (idempotently).
+        if obj.transaction_type == WalletTransaction.DEPOSIT and obj.status == WalletTransaction.SUCCESS:
+            with transaction.atomic():
+                locked = WalletTransaction.objects.select_for_update().get(pk=obj.pk)
+                if not locked.entries.exists():
+                    wallet = get_wallet(locked.user, locked.currency)
+                    WalletLedgerEntry.objects.create(
+                        transaction=locked, account=wallet, user=locked.user, currency=locked.currency, amount=locked.amount
+                    )
+                    WalletLedgerEntry.objects.create(
+                        transaction=locked, currency=locked.currency, amount=-locked.amount
+                    )
+                    self.message_user(
+                        request,
+                        f"Wallet credited: +{locked.amount:,.2f} {locked.currency} added to {locked.user.username}'s wallet.",
+                        level=messages.SUCCESS,
+                    )
+
     @admin.action(description="Approve and credit selected pending deposits")
     def approve_pending_deposits(self, request, queryset):
         approved = 0
-        for tx in queryset.filter(transaction_type="deposit", status="pending"):
-            try:
-                _, credited = approve_deposit(tx.reference)
-                if credited:
-                    approved += 1
-            except ValueError as exc:
-                self.message_user(request, f"{tx.reference}: {exc}", level=messages.ERROR)
+        for tx in queryset.filter(transaction_type="deposit"):
+            if tx.status == "pending":
+                try:
+                    _, credited = approve_deposit(tx.reference)
+                    if credited:
+                        approved += 1
+                except ValueError as exc:
+                    self.message_user(request, f"{tx.reference}: {exc}", level=messages.ERROR)
+            elif tx.status == "success" and not tx.entries.exists():
+                with transaction.atomic():
+                    locked = WalletTransaction.objects.select_for_update().get(pk=tx.pk)
+                    if not locked.entries.exists():
+                        wallet = get_wallet(locked.user, locked.currency)
+                        WalletLedgerEntry.objects.create(
+                            transaction=locked, account=wallet, user=locked.user, currency=locked.currency, amount=locked.amount
+                        )
+                        WalletLedgerEntry.objects.create(
+                            transaction=locked, currency=locked.currency, amount=-locked.amount
+                        )
+                        approved += 1
         self.message_user(request, f"Approved and credited {approved} deposit(s).", level=messages.SUCCESS)
 
 

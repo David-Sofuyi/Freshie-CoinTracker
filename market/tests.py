@@ -356,3 +356,29 @@ class AuthApiTests(TransactionTestCase):
         self.assertEqual(len(rec_after["received_transactions"]), 1)
         self.assertEqual(rec_after["received_transactions"][0]["sender"], "sender_one")
         self.assertEqual(Decimal(rec_after["received_transactions"][0]["amount"]), Decimal("0.004"))
+
+    def test_django_admin_save_model_credits_deposit_idempotently(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.test import RequestFactory
+        from market.admin import WalletTransactionAdmin
+        from market.models import WalletTransaction
+        from api.wallet import balance, get_wallet, submit_bank_transfer_deposit
+
+        u = User.objects.create_user("manual_admin_user", "mau@example.com", "StrongPassword123!")
+        tx = submit_bank_transfer_deposit(u, "NGN", Decimal("12345.00"), "Manual User", "NIP-123", "BTD-MANUAL-1")
+        self.assertEqual(balance(get_wallet(u, "NGN")), Decimal("0"))
+
+        req = RequestFactory().post("/admin/market/wallettransaction/1/change/")
+        req.user = u
+        setattr(req, "session", "session")
+        setattr(req, "_messages", FallbackStorage(req))
+
+        ma = WalletTransactionAdmin(WalletTransaction, AdminSite())
+        tx.status = WalletTransaction.SUCCESS
+        ma.save_model(req, tx, None, True)
+        self.assertEqual(balance(get_wallet(u, "NGN")), Decimal("12345.00"))
+
+        # Saving again must NOT double-credit
+        ma.save_model(req, tx, None, True)
+        self.assertEqual(balance(get_wallet(u, "NGN")), Decimal("12345.00"))
